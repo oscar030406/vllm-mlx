@@ -108,10 +108,16 @@ class Glm47ToolParser(ToolParser):
             # Parse arguments
             arguments = {}
             if args_section:
+                # The template writes a string argument as its raw text, so
+                # keep it as written when the schema declares a string.
+                string_arguments = self._string_argument_names(request, func_name)
                 arg_matches = self.ARG_PATTERN.findall(args_section)
                 for arg_key, arg_value in arg_matches:
                     key = arg_key.strip()
-                    value = self._deserialize(arg_value)
+                    if key in string_arguments:
+                        value = arg_value
+                    else:
+                        value = self._deserialize(arg_value)
                     if key:
                         arguments[key] = value
 

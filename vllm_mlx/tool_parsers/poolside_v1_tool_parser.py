@@ -60,29 +60,6 @@ class PoolsideV1ToolParser(Glm47ToolParser):
         self._seen_keys: list[set[str]] = []
 
     @staticmethod
-    def _string_argument_names(
-        request: dict[str, Any] | None, tool_name: str | None
-    ) -> set[str]:
-        if request is None:
-            return set()
-        for tool in request.get("tools", []):
-            if not isinstance(tool, dict):
-                continue
-            function = tool.get("function")
-            if not isinstance(function, dict) or function.get("name") != tool_name:
-                continue
-            parameters = function.get("parameters")
-            properties = (
-                parameters.get("properties", {}) if isinstance(parameters, dict) else {}
-            )
-            return {
-                name
-                for name, schema in properties.items()
-                if isinstance(schema, dict) and schema.get("type") == "string"
-            }
-        return set()
-
-    @staticmethod
     def _escape_string_content(value: str) -> str:
         return json.dumps(value, ensure_ascii=False)[1:-1]
 

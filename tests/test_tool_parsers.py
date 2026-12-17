@@ -16,6 +16,7 @@ from vllm_mlx.tool_parsers import (
     HermesToolParser,
     KimiToolParser,
     LlamaToolParser,
+    MiniMaxToolParser,
     MistralToolParser,
     NemotronToolParser,
     QwenToolParser,
@@ -2909,3 +2910,77 @@ class TestStreamingTwoToolCalls:
             {"city": "Paris"},
             {"command": "ls"},
         ]
+
+
+_STRING_SCHEMA_REQUEST = {
+    "tools": [
+        {
+            "type": "function",
+            "function": {
+                "name": "save",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "label": {"type": "string"},
+                        "query": {"type": "string"},
+                        "content": {"type": "string"},
+                        "seconds": {"type": "integer"},
+                    },
+                },
+            },
+        }
+    ]
+}
+_STRING_SCHEMA_VALUES = {
+    "label": "3",
+    "query": '{"a": 1}',
+    "content": "  two  spaces\n",
+    "seconds": "3",
+}
+
+
+def _glm47_output(values):
+    args = "".join(
+        f"<arg_key>{k}</arg_key><arg_value>{v}</arg_value>" for k, v in values.items()
+    )
+    return f"<tool_call>save\n{args}</tool_call>"
+
+
+def _minimax_output(values):
+    args = "".join(
+        f'<parameter name="{k}">{v}</parameter>\n' for k, v in values.items()
+    )
+    return f'<minimax:tool_call>\n<invoke name="save">\n{args}</invoke>\n</minimax:tool_call>'
+
+
+@pytest.mark.parametrize(
+    "parser_cls, render",
+    [(Glm47ToolParser, _glm47_output), (MiniMaxToolParser, _minimax_output)],
+    ids=["glm47", "minimax"],
+)
+@pytest.mark.parametrize("streaming", [False, True])
+def test_schema_declared_strings_stay_as_written(parser_cls, render, streaming):
+    """These templates write a string argument raw, so "3" and 3 look the same."""
+    output = render(_STRING_SCHEMA_VALUES)
+    parser = parser_cls()
+    if streaming:
+        result = parser.extract_tool_calls_streaming(
+            previous_text="",
+            current_text=output,
+            delta_text=output,
+            request=_STRING_SCHEMA_REQUEST,
+        )
+        arguments = result["tool_calls"][0]["function"]["arguments"]
+    else:
+        result = parser.extract_tool_calls(output, _STRING_SCHEMA_REQUEST)
+        arguments = result.tool_calls[0]["arguments"]
+    assert json.loads(arguments) == {
+        "label": "3",
+        "query": '{"a": 1}',
+        "content": "  two  spaces\n",
+        "seconds": 3,
+    }
+
+    # Without a schema, values are decoded as before.
+    result = parser_cls().extract_tool_calls(output)
+    assert json.loads(result.tool_calls[0]["arguments"])["label"] == 3

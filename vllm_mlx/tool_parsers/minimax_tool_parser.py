@@ -49,7 +49,9 @@ class MiniMaxToolParser(ToolParser):
     )
     THINK_PATTERN = re.compile(r"<think>.*?</think>", re.DOTALL)
 
-    def _extract_invokes(self, text: str) -> list[dict[str, Any]]:
+    def _extract_invokes(
+        self, text: str, request: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
         """Extract tool calls from invoke elements, with or without wrapper."""
         tool_calls: list[dict[str, Any]] = []
         invokes = self.INVOKE_PATTERN.findall(text)
@@ -58,8 +60,12 @@ class MiniMaxToolParser(ToolParser):
             # Skip bare <invoke> tags without parameters (hallucinated junk)
             if not params:
                 continue
+            string_arguments = self._string_argument_names(request, func_name.strip())
             arguments = {}
             for p_name, p_value in params:
+                if p_name in string_arguments:
+                    arguments[p_name] = p_value
+                    continue
                 p_value = p_value.strip()
                 try:
                     arguments[p_name] = json.loads(p_value)
@@ -83,7 +89,7 @@ class MiniMaxToolParser(ToolParser):
         if blocks:
             tool_calls: list[dict[str, Any]] = []
             for block in blocks:
-                tool_calls.extend(self._extract_invokes(block))
+                tool_calls.extend(self._extract_invokes(block, request))
 
             cleaned = self.TOOL_CALL_BLOCK.sub("", model_output).strip()
             cleaned = self.THINK_PATTERN.sub("", cleaned).strip()
@@ -97,7 +103,7 @@ class MiniMaxToolParser(ToolParser):
 
         # Fallback: bare <invoke> without <minimax:tool_call> wrapper
         # (model sometimes emits tool calls inside <think> without wrapper)
-        tool_calls = self._extract_invokes(model_output)
+        tool_calls = self._extract_invokes(model_output, request)
         if tool_calls:
             # Strip matched invoke blocks and thinking from content
             cleaned = self.INVOKE_PATTERN.sub("", model_output).strip()
@@ -151,7 +157,7 @@ class MiniMaxToolParser(ToolParser):
 
         # Tool call block just completed
         if self._has_tool_end(current_text, previous_text):
-            result = self.extract_tool_calls(current_text)
+            result = self.extract_tool_calls(current_text, request)
             if result.tools_called:
                 return {
                     "tool_calls": [

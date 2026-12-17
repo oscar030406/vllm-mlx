@@ -74,6 +74,34 @@ class ToolParser(ABC):
         return cls.SUPPORTS_NATIVE_TOOL_FORMAT
 
     @staticmethod
+    def _string_argument_names(
+        request: dict[str, Any] | None, tool_name: str | None
+    ) -> set[str]:
+        """Names of the tool's parameters that the request declares as strings.
+
+        Some chat templates write a string argument as its raw text and any
+        other value as JSON, so only the schema tells "3" from 3.
+        """
+        if request is None:
+            return set()
+        for tool in request.get("tools", []):
+            if not isinstance(tool, dict):
+                continue
+            function = tool.get("function")
+            if not isinstance(function, dict) or function.get("name") != tool_name:
+                continue
+            parameters = function.get("parameters")
+            properties = (
+                parameters.get("properties", {}) if isinstance(parameters, dict) else {}
+            )
+            return {
+                name
+                for name, schema in properties.items()
+                if isinstance(schema, dict) and schema.get("type") == "string"
+            }
+        return set()
+
+    @staticmethod
     def strip_think_tags(text: str) -> str:
         """
         Strip think tags from text.
